@@ -13,9 +13,21 @@ By Scott Duncan. Reach me on [LinkedIn](https://www.linkedin.com/in/s-r-duncan/)
 - **Separates a meter error from a real loss** using evidence a balance alone cannot provide: whether the control valve moved with the meter, and whether a utility-side analyzer (condensate pH or conductivity, for example) saw the material arrive.
 - **Reports slow calibration drift separately**, as a list of meters to check.
 
-**The pid-to-kg skill comes with it.** If you have a P&ID or PFD as a PDF but no knowledge graph, the mass balance skill first builds one with the bundled [pid-to-kg](https://github.com/ScottDuncanAI/PID-to-Knowledge-Graph) skill and then uses it to find the streams, meters, valves and vessels. One download gets both.
+**The pid-to-kg skill comes with it.** During first-time setup, the mass balance skill can use an existing graph or build one from a P&ID or PFD PDF with the bundled [pid-to-kg](https://github.com/ScottDuncanAI/PID-to-Knowledge-Graph) skill.
 
-## Quick start
+## Run again with a saved model
+
+If a completed `model.json` covers the unit and balance boundary, reuse it. It already holds the stream definitions, historian tag mappings and engineering assumptions. New samples go straight through the Python calculation. An external scheduler can run the same command without Claude.
+
+From the repository root, with the Python dependencies installed, this command runs the balance for a new export:
+
+```bash
+python skills/mass-balance/scripts/mb.py run --model plant/model.json --data exports/history.parquet --out results
+```
+
+The export must include the model's known normal baseline as well as the new samples. Each run processes the full export. `--data` is relative to the current working directory or can be absolute. Omit it to use the history path saved in the model. If the boundary, instrumentation or engineering assumptions change, update the affected parts of the model before running again.
+
+## First-time setup
 
 No programming is needed. You need [Claude Code](https://code.claude.com/docs/en/overview) (the desktop app or the terminal version) and [Python](https://www.python.org/downloads/) 3.10 or newer (3.12 is the best choice).
 

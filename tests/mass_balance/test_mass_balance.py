@@ -153,6 +153,52 @@ def test_report_is_written(tmp_path):
     assert "data:image/png;base64" in html.read_text(encoding="utf-8")
 
 
+def test_cli_reuses_saved_model_with_a_new_export(tmp_path, monkeypatch, capsys):
+    import hashlib
+
+    import mb
+    from massbal.model import save_model
+
+    unit = tmp_path / "unit"
+    model = _model(unit, days=11)
+    model_path = unit / "model.json"
+    save_model(model, model_path)
+    saved = model_path.read_bytes()
+
+    # The model and tag dictionary live in the unit folder. The caller has a newer export.
+    monkeypatch.chdir(tmp_path)
+    history = pd.read_csv(unit / "history.csv").pivot(index="timestamp", columns="tag", values="value")
+    new_end = pd.Timestamp(history.index[-1]) + pd.Timedelta(minutes=1)
+    history.loc[str(new_end)] = history.iloc[-1]
+    latest = Path("latest.csv")
+    history.to_csv(latest)
+    args = ["--model", str(model_path), "--data", str(latest)]
+
+    assert mb.main(["check", *args]) == 0
+    out = tmp_path / "results"
+    assert mb.main(["run", *args, "--out", str(out)]) == 0
+    result = _read(out)
+    assert result["inputs"]["history"] == str(latest)
+    assert result["inputs"]["history_sha256"] == hashlib.sha256(latest.read_bytes()).hexdigest()
+    assert result["data_quality"]["source"] == str(latest)
+    assert pd.Timestamp(result["data_quality"]["end"]) == new_end
+    assert result["model"] == model
+    assert model_path.read_bytes() == saved
+
+    history.tail(2).to_csv(latest)
+    with pytest.raises(ValueError, match="saved baseline"):
+        mb.main(["run", *args, "--out", str(out)])
+    assert _read(out) == result
+
+    history.drop(columns="FI-103").to_csv(latest)
+    assert mb.main(["check", *args]) == 1
+    assert "FI-103" in capsys.readouterr().out
+    with pytest.raises(ValueError, match="FI-103"):
+        mb.main(["run", *args, "--out", str(out)])
+    assert _read(out) == result
+    assert model_path.read_bytes() == saved
+
+
 # -- the pid-to-kg graph ----------------------------------------------------------
 
 def test_reads_a_pid_to_kg_graph():

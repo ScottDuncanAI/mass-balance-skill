@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-__all__ = ["TagInfo", "load_tags", "load_history", "HistoryInfo", "flag_frozen"]
+__all__ = ["TagInfo", "load_tags", "load_history", "history_tags", "HistoryInfo", "flag_frozen"]
 
 _TAG_COLS = ("tag", "name", "tagname", "tag_name", "point", "pointname")
 _TIME_COLS = ("timestamp", "time", "datetime", "date_time", "ts", "date")
@@ -110,6 +110,28 @@ def _read_any(path: Path) -> pd.DataFrame:
     if suf in (".xlsx", ".xls"):
         return pd.read_excel(path)
     return pd.read_csv(path)
+
+
+def history_tags(path: str | Path) -> set[str]:
+    """List every tag without loading measurement values."""
+    path = Path(path)
+    suffix = path.suffix.lower()
+    if suffix == ".parquet":
+        import pyarrow.parquet as pq
+
+        columns = pq.read_schema(path).empty_table().to_pandas().columns
+    else:
+        read = pd.read_excel if suffix in (".xlsx", ".xls") else pd.read_csv
+        columns = read(path, nrows=0).columns
+
+    tag = _pick(columns, _TAG_COLS)
+    if tag is None:
+        return set(columns) - {_pick(columns, _TIME_COLS)}
+    if suffix == ".parquet":
+        values = pd.read_parquet(path, columns=[tag])
+    else:
+        values = read(path, usecols=[tag])
+    return set(values[tag].astype(str).unique())
 
 
 def _is_bad(q) -> np.ndarray:

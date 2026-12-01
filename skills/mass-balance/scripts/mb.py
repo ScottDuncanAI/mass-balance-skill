@@ -3,8 +3,8 @@
     python mb.py doctor
     python mb.py streams  --kg <graph.json | kg dir | .graphml>
     python mb.py draft    --kg <...> --tags <tags.csv> --data <history> --out model.json
-    python mb.py check    --model model.json
-    python mb.py run      --model model.json --out <results dir> [--open]
+    python mb.py check    --model model.json [--data <history>]
+    python mb.py run      --model model.json [--data <history>] --out <results dir> [--open]
     python mb.py note     --results <results dir> "text"
 
 Paths inside model.json are relative to the model file's folder.
@@ -52,29 +52,8 @@ def _streams(a):
     return 0
 
 
-def _data_tags(path, tags_path=None):
-    import pandas as pd
-
-    p = Path(path)
-    if p.suffix.lower() == ".parquet":
-        import pyarrow.parquet as pq
-
-        schema = pq.read_schema(p)
-        names = schema.names
-        low = [n.lower() for n in names]
-        if "tag" in low:
-            col = names[low.index("tag")]
-            return set(pd.read_parquet(p, columns=[col])[col].astype(str).unique())
-        return {n for n in names if n.lower() not in ("timestamp", "time", "datetime")}
-    df = pd.read_csv(p, nrows=200000) if p.suffix.lower() == ".csv" else pd.read_excel(p)
-    low = [c.lower() for c in df.columns]
-    if "tag" in low:
-        return set(df[df.columns[low.index("tag")]].astype(str).unique())
-    return {c for c in df.columns if c.lower() not in ("timestamp", "time", "datetime")}
-
-
 def _draft(a):
-    from massbal.data import load_tags
+    from massbal.data import history_tags, load_tags
     from massbal.kg import load_graph
     from massbal.model import draft_model, save_model
 
@@ -89,11 +68,12 @@ def _draft(a):
 
     g = load_graph(a.kg)
     tags = load_tags(a.tags)
-    m = draft_model(g, tags, _data_tags(a.data), rel(a.data), rel(a.tags), rel(a.kg))
+    data_tags = history_tags(a.data)
+    m = draft_model(g, tags, data_tags, rel(a.data), rel(a.tags), rel(a.kg))
     save_model(m, out)
     from massbal.model import check_model
 
-    todo = [p for p in check_model(m, _data_tags(a.data)) if "TODO" in p]
+    todo = [p for p in check_model(m, data_tags) if "TODO" in p]
     print(f"draft written to {out}")
     print(f"{len(m['streams'])} streams ({sum(1 for s in m['streams'] if s['utility'])} look like utilities), "
           f"{len(m['inventories'])} inventories, components: {', '.join(m['components']) or 'none'}")
@@ -104,13 +84,13 @@ def _draft(a):
 
 
 def _check(a):
+    from massbal.data import history_tags
     from massbal.model import check_model, load_model
 
     path = Path(a.model).resolve()
     m = load_model(path)
-    data = Path(m["data"]["history"])
-    data = data if data.is_absolute() else path.parent / data
-    problems = check_model(m, _data_tags(data))
+    data = Path(a.data) if a.data is not None else path.parent / m["data"]["history"]
+    problems = check_model(m, history_tags(data))
     if problems:
         print("not ready:")
         for p in problems:
@@ -128,7 +108,7 @@ def _run(a):
     path = Path(a.model).resolve()
     m = load_model(path)
     out = Path(a.out).resolve()
-    res = run(m, out, base_dir=path.parent, model_path=path)
+    res = run(m, out, base_dir=path.parent, model_path=path, history_path=a.data)
     md, html = write_report(res, out)
     s = res["summary"]
     print(f"{len(s['incidents'])} incidents")
@@ -189,6 +169,8 @@ def main(argv=None):
     c.add_argument("--model", required=True)
     r = sub.add_parser("run")
     r.add_argument("--model", required=True)
+    for parser in (c, r):
+        parser.add_argument("--data", metavar="HISTORY", help="Use this historian export for this invocation")
     r.add_argument("--out", default="mass_balance_results")
     r.add_argument("--open", action="store_true", help="Open the report in the default browser when done")
     nt = sub.add_parser("note", help="Add an engineer's note to the key takeaways of a finished run")

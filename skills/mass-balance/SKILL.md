@@ -1,6 +1,6 @@
 ---
 name: mass-balance
-description: Performs a mass balance on a chemical or process plant from historian data and its process context (a knowledge graph, a P&ID or PFD, a tag list, a process description). Converts every meter to a mass basis (density, temperature, composition), includes vessel inventory changes, reconciles the measurements against the total and component balances, and finds meter errors, analyzer drift and real material losses with their timing and size. Use when the user asks for a mass balance, material balance, component balance, balance closure, data reconciliation, unaccounted losses, yield or shrinkage, which flowmeter is wrong, or whether material is going missing. If the user has a P&ID or PFD as a PDF but no knowledge graph, this skill builds the graph first with the bundled pid-to-kg skill.
+description: Performs a mass balance on a chemical or process plant from historian data and its process context (a knowledge graph, a P&ID or PFD, a tag list, a process description). Converts every meter to a mass basis (density, temperature, composition), includes vessel inventory changes, reconciles the measurements against the total and component balances, and finds meter errors, analyzer drift and real material losses with their timing and size. Use when the user asks for a mass balance, material balance, component balance, balance closure, data reconciliation, unaccounted losses, yield or shrinkage, which flowmeter is wrong, or whether material is going missing. Reuses an existing balance model for new historian exports. During initial setup it can build a graph from a P&ID or PFD PDF with the bundled pid-to-kg skill.
 ---
 
 # Mass balance
@@ -9,11 +9,17 @@ The scripts do the arithmetic: unit conversion, the volume-to-mass basis, invent
 
 All scripts live in `scripts/` next to this file. Run them with full paths. Work in a folder in the user's directory, for example `mass_balance/<plant>`, and give every `--out` as an absolute path inside that folder, so nothing is written into the skill's own folder.
 
-**Setup (do it yourself, silently unless something is missing).** Python 3.10 or newer, then `pip install -r <this skill>/scripts/requirements.txt` in a virtual environment. Check with `python scripts/mb.py doctor`. If Python is missing, ask the user to install it from python.org and stop.
+**First-time setup (reuse this environment on later runs).** Python 3.10 or newer, then `pip install -r <this skill>/scripts/requirements.txt` in a virtual environment. Check with `python scripts/mb.py doctor`. If Python is missing, ask the user to install it from python.org and stop.
 
 The people using this are usually process engineers. Talk in engineering terms, run every command yourself, and never ask them to edit JSON or code.
 
 ## Workflow
+
+Start by looking for an existing balance model for the requested unit and boundary.
+
+- If a completed model applies and only readings have changed, go directly to step 6 with that model. The run checks the model against the export. Reuse the saved topology, tag mappings and engineering decisions.
+- If an existing model has TODOs, a required tag is missing, or a plant change affects the balance, identify the affected inputs. Fix the export if it is incomplete. For model changes, resolve only the affected fields against the relevant drawing, data sheet or user input, then check again.
+- If there is no applicable model, commission one in its own job folder with steps 0–4.
 
 ```
 - [ ] 0. Inputs:    find the data, the tag list, the process context
@@ -21,8 +27,8 @@ The people using this are usually process engineers. Talk in engineering terms, 
 - [ ] 2. Streams:   python scripts/mb.py streams --kg <graph>      -> confirm boundary and utilities
 - [ ] 3. Draft:     python scripts/mb.py draft --kg <graph> --tags <tags> --data <history> --out model.json
 - [ ] 4. Complete:  fill every TODO from the process description, data sheets or the user; record the source
-- [ ] 5. Check:     python scripts/mb.py check --model model.json
-- [ ] 6. Run:       python scripts/mb.py run --model model.json --out <job folder>/results --open
+- [ ] 5. Check:     python scripts/mb.py check --model model.json [--data <history>]
+- [ ] 6. Run:       python scripts/mb.py run --model model.json [--data <history>] --out <job folder>/results --open
 - [ ] 7. Review:    read results/supporting_files/results.json and the charts; test every finding against the physics;
                     add an engineer's note only if the review finds something the takeaways miss
 - [ ] 8. Report:    answer in the fixed layout in step 8: the takeaways and actions first, then the details
@@ -70,6 +76,8 @@ What the draft cannot know is left as `TODO`. Fill each one and add a `"source"`
 Ask the user only for what the documents do not give, in one short message.
 
 ### 5–6. Check and run
+
+`--data` selects a historian export for this invocation. Relative override paths start at the current working directory. Without an override, the scripts use the history path saved in the model. Each run processes its full input, so use a cumulative export containing the configured normal baseline and the new samples. An external scheduler can call `mb.py run` directly for routine updates.
 
 `mb.py check` refuses to run while a TODO remains or a tag is missing from the data. `mb.py run` clears its own earlier files from the output folder, then writes:
 

@@ -83,7 +83,7 @@ The structure is the same on every run. It is checked before it is written, and 
 | `tool` | `"mass-balance"` |
 | `version` | Version of the skill's scripts |
 | `plant` | Plant name from the model |
-| `inputs` | `history`, `tags` and `model` as written in the model, each with its SHA-256 checksum. Two runs with the same checksums used the same data and the same model |
+| `inputs` | The historian export, tag dictionary and model file used for this run, each with its SHA-256 checksum. When supplied, `--data` is recorded as `history` exactly as passed on the command line |
 | `model` | The complete model the run used, as written. Every density, accuracy and estimate, with its `source` note |
 | `summary` | Counts: `findings`, `incidents`, `by_category`, `by_kind`, `balances`, `balances_within_stated_accuracy`, `drift_significant` |
 | `takeaways` | The key takeaways, as plain-language sentences (Markdown emphasis). Never empty |

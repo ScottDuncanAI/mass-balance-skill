@@ -219,16 +219,16 @@ def read(out: Path) -> dict:
     return json.loads((Path(out) / SUPPORT / "results.json").read_text(encoding="utf-8"))
 
 
-def header(model: dict, history, tags, model_path) -> dict:
+def header(model: dict, history, tags, model_path, *, history_source: str | None = None) -> dict:
     return {
         "schema_version": SCHEMA_VERSION,
         "tool": TOOL,
         "version": __version__,
         "plant": model.get("plant"),
-        # paths as written in the model (relative to its folder), so results do not
-        # carry the machine's folder layout; the checksums identify the files
+        # Record input paths as supplied and checksum the files actually used.
         "inputs": {
-            "history": model["data"]["history"], "history_sha256": sha256(history),
+            "history": model["data"]["history"] if history_source is None else history_source,
+            "history_sha256": sha256(history),
             "tags": model["data"]["tags"], "tags_sha256": sha256(tags),
             "model": Path(model_path).name if model_path else None,
             "model_sha256": sha256(model_path) if model_path else None,

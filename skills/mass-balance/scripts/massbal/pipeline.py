@@ -121,10 +121,9 @@ def _fmt_mag(v, units):
     return f"{v:+,.1f} {units}"
 
 
-def run(model: dict, out_dir: str | Path, base_dir: Path | None = None, model_path: str | Path | None = None) -> dict:
+def run(model: dict, out_dir: str | Path, base_dir: Path | None = None, model_path: str | Path | None = None,
+        *, history_path: str | Path | None = None) -> dict:
     out = Path(out_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    fmt.clear_outputs(out)
     base_dir = base_dir or Path(".")
 
     def p(x):
@@ -133,16 +132,24 @@ def run(model: dict, out_dir: str | Path, base_dir: Path | None = None, model_pa
 
     tags = load_tags(p(model["data"]["tags"]))
     needed = _model_tags(model)
-    wide, info = load_history(p(model["data"]["history"]), tags=sorted(needed),
+    history_source = model["data"]["history"] if history_path is None else str(history_path)
+    history = p(history_source) if history_path is None else Path(history_path)
+    wide, info = load_history(history, tags=sorted(needed),
                               grid=model["data"].get("grid", "1min"))
     problems = check_model(model, set(wide.columns))
     if problems:
         raise ValueError("the model is not ready:\n  " + "\n  ".join(problems))
 
+    baseline = (model["baseline"]["start"], model["baseline"]["end"])
+    b0, b1 = pd.Timestamp(baseline[0]), pd.Timestamp(baseline[1])
+    if info.end < b0 or info.start > b1:
+        raise ValueError(f"history does not overlap the saved baseline ({b0} to {b1}); "
+                         "supply an export containing that period and the new readings")
+
     # -- data quality --------------------------------------------------------
     frozen = flag_frozen(wide, min_hours=6.0)
     quality = {
-        "source": model["data"]["history"], "shape": info.shape, "start": fmt.iso(info.start), "end": fmt.iso(info.end),
+        "source": history_source, "shape": info.shape, "start": fmt.iso(info.start), "end": fmt.iso(info.end),
         "grid": info.grid, "tags_loaded": info.n_tags,
         "bad_fraction": {k: round(v, 4) for k, v in info.bad_fraction.items() if v > 0},
         "missing_fraction": {c: round(float(wide[c].isna().mean()), 4) for c in wide.columns
@@ -153,8 +160,6 @@ def run(model: dict, out_dir: str | Path, base_dir: Path | None = None, model_pa
     # -- balances -----------------------------------------------------------
     prob, flows, invs = build_problem(model, wide, tags)
     R, results, x_ref = residual_series(prob)
-    baseline = (model["baseline"]["start"], model["baseline"]["end"])
-    b0, b1 = pd.Timestamp(baseline[0]), pd.Timestamp(baseline[1])
 
     # absolute closure in the baseline, against stated meter accuracy
     cons = [c for c, _ in prob.constraints]
@@ -362,8 +367,9 @@ def run(model: dict, out_dir: str | Path, base_dir: Path | None = None, model_pa
                                 "instrument or route in the field.")
 
     # -- write ---------------------------------------------------------------
+    fmt.clear_outputs(out)
     sup = out / fmt.SUPPORT
-    sup.mkdir(exist_ok=True)
+    sup.mkdir(parents=True, exist_ok=True)
     R.to_csv(sup / "constraint_residuals_hourly.csv")
     det.to_csv(sup / "detection.csv")
     prob.values.to_csv(sup / "measured_variables_hourly.csv")
@@ -476,7 +482,7 @@ def run(model: dict, out_dir: str | Path, base_dir: Path | None = None, model_pa
         by_kind[f["kind"]] = by_kind.get(f["kind"], 0) + 1
     within = [c["within_stated_accuracy"] for c in closure if c["within_stated_accuracy"] is not None]
 
-    summary = fmt.header(model, p(model["data"]["history"]), p(model["data"]["tags"]), model_path) | {
+    summary = fmt.header(model, history, p(model["data"]["tags"]), model_path, history_source=history_source) | {
         "summary": {"findings": len(findings), "incidents": len(inc_rows), "by_category": by_cat,
                     "by_kind": by_kind, "balances": len(closure),
                     "balances_within_stated_accuracy": sum(bool(x) for x in within),
